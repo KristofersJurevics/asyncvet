@@ -462,6 +462,8 @@ def _check_limiter_reference(node: ast.AST, imports: dict[str, str]) -> bool:
 
 
 _KNOWN_FACTORY_RETURN_TYPES: dict[str, str] = {
+    "paramiko.SSHClient.open_sftp": "paramiko.SFTPClient",
+    "paramiko.SFTPClient.from_transport": "paramiko.SFTPClient",
     "PIL.Image.open": "PIL.Image.Image",
     "PIL.Image.Image.resize": "PIL.Image.Image",
     "PIL.Image.Image.convert": "PIL.Image.Image",

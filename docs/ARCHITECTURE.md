@@ -31,7 +31,7 @@ flowchart LR
 | `signatures.py` | Built-in database of blocking I/O/DNS/subprocess/DB/CPU calls, offload wrappers (`asyncio.to_thread`, `run_in_executor`, `run_in_threadpool`, `sync_to_async`), blocking iterators, sync locks, and nested loop runners. |
 | `config.py` | TOML config discovery (`asyncvet.toml`, `.asyncvet.toml`, `pyproject.toml`) and `tokenize`-based inline suppression parser (`# asyncvet: ignore[...]`, `# noqa: AVxxx`). |
 | `indexer.py` | Read-only `ast.parse` indexer supporting `src/` and flat layouts, `__init__.py` re-exports, relative imports, inheritance, `Protocol` / `ABC` interface tracking, FastAPI `Depends` / Litestar `Provide` narrowing, cross-file return types, `@property` resolution, `functools.partial`, and offload boundaries. |
-| `cache.py` | Incremental SHA-256-keyed JSON AST/summary cache (`CACHE_SCHEMA_VERSION = "2.1"`) with atomic writes and config-hash invalidation. |
+| `cache.py` | Incremental SHA-256-keyed JSON AST/summary cache (`CACHE_SCHEMA_VERSION = "2.2"`) with atomic writes and config-hash invalidation. |
 | `callgraph.py` | Bounded BFS over direct, inherited, and bounded `Protocol`/`ABC` `[impl]` helper edges starting from each `async def`, plus reverse-call-graph transitive impact discovery for `--changed-since`. |
 | `rules.py` | Canonical registry of `AV001`–`AV012` metadata, explanations, and before/after examples. |
 | `analyzer.py` | Runs all 12 static rules against the `ProjectIndex`, including branch-aware `AV005` retention and CFG-aware `AV007` deferred re-raise and current-task cancellation guard analysis, applies suppressions/baselines, and returns sorted diagnostics. |

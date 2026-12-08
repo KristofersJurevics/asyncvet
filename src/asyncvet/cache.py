@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-CACHE_SCHEMA_VERSION = "2.1"
+# Rebuild indexes written before SFTP receiver types were recognized.
+CACHE_SCHEMA_VERSION = "2.2"
 
 
 def compute_source_sha256(data: bytes) -> str:

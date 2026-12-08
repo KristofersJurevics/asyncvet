@@ -373,6 +373,42 @@ def _build_blocking_signatures() -> dict[str, BlockingSignature]:
             "network",
         ),
         BlockingSignature(
+            "grpc.insecure_channel",
+            "creates a synchronous gRPC channel for blocking RPC calls",
+            "Use `grpc.aio.insecure_channel(...)` instead.",
+            "network",
+        ),
+        BlockingSignature(
+            "grpc.secure_channel",
+            "creates a synchronous gRPC channel for blocking RPC calls",
+            "Use `grpc.aio.secure_channel(...)` instead.",
+            "network",
+        ),
+        BlockingSignature(
+            "dns.resolver.resolve",
+            "performs synchronous DNS resolution on the event loop",
+            "Use `await dns.asyncresolver.resolve(...)` instead.",
+            "network",
+        ),
+        BlockingSignature(
+            "dns.resolver.query",
+            "performs synchronous DNS resolution on the event loop",
+            "Use `await dns.asyncresolver.resolve(...)` instead.",
+            "network",
+        ),
+        BlockingSignature(
+            "ldap3.Connection",
+            "creates a synchronous LDAP connection on the event loop",
+            "Offload LDAP setup and requests with `await asyncio.to_thread(...)`.",
+            "network",
+        ),
+        BlockingSignature(
+            "ldap3.Server",
+            "creates a synchronous LDAP server client on the event loop",
+            "Offload LDAP setup and requests with `await asyncio.to_thread(...)`.",
+            "network",
+        ),
+        BlockingSignature(
             "hashlib.pbkdf2_hmac",
             "runs CPU-intensive key derivation directly on the event loop",
             "Offload CPU-heavy hashing via `await asyncio.to_thread(hashlib.pbkdf2_hmac, ...)`.",
@@ -545,6 +581,16 @@ def _build_blocking_signatures() -> dict[str, BlockingSignature]:
                     "database",
                 )
             )
+
+    for sftp_op in ("get", "put", "listdir"):
+        sigs.append(
+            BlockingSignature(
+                f"paramiko.SFTPClient.{sftp_op}",
+                f"performs synchronous SFTP `{sftp_op}` I/O on the event loop",
+                "Use `asyncssh` or offload via `await asyncio.to_thread(...)`.",
+                "network",
+            )
+        )
 
     return {sig.qualified_name: sig for sig in sigs}
 

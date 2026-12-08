@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
+import pytest
+
+from asyncvet import cache, indexer
+from asyncvet.analyzer import analyze_paths
+from asyncvet.config import AsyncVetConfig
 from asyncvet.models import AnalysisReport
 
 
@@ -271,4 +277,180 @@ async def good_tar(path: str) -> None:
     assert [(d.rule_id, d.symbol) for d in report.diagnostics] == [
         ("AV001", "tarfile.TarFile"),
         ("AV002", "tarfile.TarFile"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("module", "statement", "symbol", "remedy"),
+    [
+        (
+            "grpc",
+            'grpc.insecure_channel("localhost:50051")',
+            "grpc.insecure_channel",
+            "grpc.aio.insecure_channel",
+        ),
+        (
+            "grpc",
+            'grpc.secure_channel("localhost:50051", credentials)',
+            "grpc.secure_channel",
+            "grpc.aio.secure_channel",
+        ),
+        (
+            "dns.resolver",
+            'dns.resolver.resolve("example.test")',
+            "dns.resolver.resolve",
+            "dns.asyncresolver.resolve",
+        ),
+        (
+            "dns.resolver",
+            'dns.resolver.query("example.test")',
+            "dns.resolver.query",
+            "dns.asyncresolver.resolve",
+        ),
+        (
+            "ldap3",
+            'ldap3.Connection("ldap://example.test")',
+            "ldap3.Connection",
+            "asyncio.to_thread",
+        ),
+        ("ldap3", 'ldap3.Server("example.test")', "ldap3.Server", "asyncio.to_thread"),
+        (
+            "paramiko",
+            'paramiko.SFTPClient.get(client, "remote", "local")',
+            "paramiko.SFTPClient.get",
+            "asyncssh",
+        ),
+        (
+            "paramiko",
+            'paramiko.SFTPClient.put(client, "local", "remote")',
+            "paramiko.SFTPClient.put",
+            "asyncssh",
+        ),
+        (
+            "paramiko",
+            'paramiko.SFTPClient.listdir(client, ".")',
+            "paramiko.SFTPClient.listdir",
+            "asyncssh",
+        ),
+    ],
+)
+def test_issue_17_network_clients_direct_transitive_and_offloaded(
+    analyze_source: Callable[..., AnalysisReport],
+    module: str,
+    statement: str,
+    symbol: str,
+    remedy: str,
+) -> None:
+    report = analyze_source(
+        f"""import asyncio
+import {module}
+
+def sync_call(client, credentials):
+    {statement}
+
+async def unsafe(client, credentials):
+    {statement}
+    sync_call(client, credentials)
+
+async def offloaded(client, credentials):
+    await asyncio.to_thread(sync_call, client, credentials)
+"""
+    )
+    assert [(d.rule_id, d.symbol) for d in report.diagnostics] == [
+        ("AV001", symbol),
+        ("AV002", symbol),
+    ]
+    assert all(remedy in (d.suggestion or "") for d in report.diagnostics)
+
+
+def test_issue_17_sftp_receiver_factories_and_aliases(
+    analyze_source: Callable[..., AnalysisReport],
+) -> None:
+    report = analyze_source(
+        """from paramiko import SFTPClient as SFTP, SSHClient
+
+def download(ssh: SSHClient):
+    sftp = ssh.open_sftp()
+    sftp.get("remote", "local")
+
+async def unsafe(ssh: SSHClient, transport):
+    download(ssh)
+    sftp = ssh.open_sftp()
+    sftp.get("remote", "local")
+    sftp.put("local", "remote")
+    sftp.listdir(".")
+    other = SFTP.from_transport(transport)
+    other.get("remote", "local")
+    other.put("local", "remote")
+    other.listdir(".")
+"""
+    )
+    direct = [d for d in report.diagnostics if d.rule_id == "AV001"]
+    assert len(direct) == 6
+    assert {d.symbol for d in direct} == {
+        "paramiko.SFTPClient.get",
+        "paramiko.SFTPClient.put",
+        "paramiko.SFTPClient.listdir",
+    }
+    assert [(d.rule_id, d.symbol) for d in report.diagnostics if d.rule_id == "AV002"] == [
+        ("AV002", "paramiko.SFTPClient.get")
+    ]
+
+
+def test_issue_17_async_counterparts_and_offloaded_calls_stay_clean(
+    analyze_source: Callable[..., AnalysisReport],
+) -> None:
+    report = analyze_source(
+        """import asyncio
+import grpc
+from grpc import aio
+import dns.asyncresolver
+import dns.resolver
+import ldap3
+from paramiko import SFTPClient
+
+async def safe(client: SFTPClient, credentials):
+    aio.insecure_channel("localhost:50051")
+    aio.secure_channel("localhost:50051", credentials)
+    await dns.asyncresolver.resolve("example.test")
+    await asyncio.to_thread(grpc.insecure_channel, "localhost:50051")
+    await asyncio.to_thread(grpc.secure_channel, "localhost:50051", credentials)
+    await asyncio.to_thread(dns.resolver.resolve, "example.test")
+    await asyncio.to_thread(dns.resolver.query, "example.test")
+    await asyncio.to_thread(ldap3.Connection, "ldap://example.test")
+    await asyncio.to_thread(ldap3.Server, "example.test")
+    await asyncio.to_thread(client.get, "remote", "local")
+    await asyncio.to_thread(client.put, "local", "remote")
+    await asyncio.to_thread(client.listdir, ".")
+"""
+    )
+    assert report.diagnostics == ()
+
+
+def test_issue_17_signature_upgrade_discards_stale_receiver_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "sample.py"
+    target.write_text(
+        "import paramiko\nasync def endpoint(ssh: paramiko.SSHClient):\n"
+        '    sftp = ssh.open_sftp()\n    sftp.get("remote", "local")\n',
+        encoding="utf-8",
+    )
+    config = AsyncVetConfig(use_cache=True, cache_dir=str(tmp_path / ".cache"))
+    # Emulate an index written before the SFTP return types were known.
+    with monkeypatch.context() as old:
+        old.setattr(cache, "CACHE_SCHEMA_VERSION", "2.1")
+        old.setattr(indexer, "CACHE_SCHEMA_VERSION", "2.1")
+        old.delitem(
+            indexer._KNOWN_FACTORY_RETURN_TYPES, "paramiko.SSHClient.open_sftp", raising=False
+        )
+        old.delitem(
+            indexer._KNOWN_FACTORY_RETURN_TYPES, "paramiko.SFTPClient.from_transport", raising=False
+        )
+        original = analyze_paths([target], config=config, root=tmp_path)
+        assert original.diagnostics == ()
+    upgraded = analyze_paths([target], config=config, root=tmp_path)
+    assert upgraded._index is not None and upgraded._index.cache_hits == 0
+    assert [(d.rule_id, d.symbol) for d in upgraded.diagnostics] == [
+        ("AV001", "paramiko.SFTPClient.get")
     ]

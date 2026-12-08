@@ -223,6 +223,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/API_REFERENCE.md](docs/A
 
 ## Known Limitations
 
+- **Service-client signatures**: Recognizes synchronous gRPC channel factories, `dns.resolver` lookups, `ldap3` setup, and Paramiko SFTP operations. SFTP receivers can be resolved from type annotations, `SSHClient.open_sftp()` and `SFTPClient.from_transport()`; dynamically constructed clients may not be resolved. Async gRPC/DNS APIs and thread-offloaded calls remain the recommended alternatives.
+
 - **Static AST Boundaries**: `asyncvet` cannot prove arbitrary runtime object lifetimes across cross-function heap aliases (`AV005`), resolve unannotated `metaclass`/computed `getattr()` targets (`AV002`, though annotated `Protocol`/ABC/FastAPI `Depends`/Litestar `Provide` interfaces are resolved up to `MAX_DISPATCH_FANOUT = 8`), or parse third-party `site-packages` internals (use `extra-blocking-calls` in config).
 - **Structured Cancellation Guards (`AV007`)**: A direct `asyncio.current_task().cancelling()` guard, or the single-assignment `(task := asyncio.current_task()) and task.cancelling()` form, can re-raise current-task cancellation while allowing a cancelled child to finish cleanup. AV007 recognizes these forms in a plain `except asyncio.CancelledError` handler. Other conditional guards are still checked conservatively; suppress explicitly with `# asyncvet: ignore[AV007]` when intentional.
 - **By-Value Imports Under `loop_guard`**: Functions imported by value before guard entry (for example `from time import sleep`) hold their own reference rather than going through `time.sleep`.
